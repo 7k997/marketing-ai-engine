@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from ai_engine import AIEngine
 from db_handler import DBHandler
+from analytics import calculate_campaign_score
 
 app = Flask(__name__)
 
@@ -40,14 +41,17 @@ def analyze_endpoint():
 
     for item in data:
         text_to_analyze = item.get('text', '')
+        spend = item.get('spend', 0.0)
+        clicks = item.get('clicks', 0)
         sentiment = ai.analyze_sentiment(text_to_analyze)
+        score = calculate_campaign_score(sentiment, clicks, spend)
 
         results_to_save.append({
             "campaign_name": item.get('campaign_name', 'Unnamed'),
-            "spend": item.get('spend', 0.0),
-            "clicks": item.get('clicks', 0),
+            "spend": spend,
+            "clicks": clicks,
             "sentiment": sentiment,
-            "score": 0.0,
+            "score": score,
             "timestamp": datetime.now(timezone.utc)
         })
     
