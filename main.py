@@ -1,8 +1,11 @@
 import os
-import pandas as pd
-from google.cloud import bigquery, aiplatform
+from flask import Flask, request, jsonify
 from datetime import datetime, timezone
-from vertexai.generative_models import GenerativeModel
+
+from ai_engine import AIEngine
+from db_handler import DBHandler
+
+app = Flask(__name__)
 
 os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = "gcp-key.json"
 
@@ -10,57 +13,58 @@ PROJECT_ID = "marketing-ai-dev-482900"
 DATASET_ID = "marketing_data"
 TABLE_ID = "campaign_performance"
 LOCATION = "us-central1"
-
 MODEL_NAME = "gemini-2.5-flash"
 
-aiplatform.init(project=PROJECT_ID, location=LOCATION)
-model = GenerativeModel(MODEL_NAME)
+FLASK_HOST = "0.0.0.0"
+FLASK_PORT = 5000
+FLASK_DEBUG = True
 
-def analyze_sentiment(text):
-    """Use Gemini AI to analyze the sentiment of a given text."""
-    prompt = f"Analyze the sentiment of this marketing feedback: '{text}'. Return only one word: POSITIVE, NEGATIVE, or NEUTRAL."
-    try:
-        response = model.generate_content(prompt)
-        return response.text.strip().upper()
-    except Exception as e:
-        print(f"Error during AI analysis: {e}")
-        return "ERROR"
+ai = AIEngine(PROJECT_ID, LOCATION, MODEL_NAME)
+db = DBHandler(PROJECT_ID, DATASET_ID, TABLE_ID)
 
-def main():
-    #Hardcoded testing feedback case
-    test_feedback = "The new ad campaign is incredibly creative and effective!"
+@app.route('/analyze', methods=['POST'])
+def analyze_endpoint():
+    data = request.json
+    if not data:
+        return jsonify({
+            "status": "error",
+            "message": "No data received"
+        }), 400
 
-    print(f"Analyzing sentiment for: '{test_feedback}'")
-    sentiment = analyze_sentiment(test_feedback)
-    print(f"AI Result: {sentiment}")
+    if isinstance(data, dict):
+        data = [data]
 
-    data = [{
-        "campaign_name": "AI sentiment pilot",
-        "spend": 150.0,
-        "clicks": 420,
-        "sentiment": sentiment,
-        "score": 0.95,
-        "timestamp": datetime.now(timezone.utc)
-    }]
+    results_to_save = []
 
-    df = pd.DataFrame(data)
-    df['timestamp'] = pd.to_datetime(df['timestamp'])
+    print(f"Processing {len(data)} items...")
 
-    client = bigquery.Client()
+    for item in data:
+        text_to_analyze = item.get('text', '')
+        sentiment = ai.analyze_sentiment(text_to_analyze)
+
+        results_to_save.append({
+            "campaign_name": item.get('campaign_name', 'Unnamed'),
+            "spend": item.get('spend', 0.0),
+            "clicks": item.get('clicks', 0),
+            "sentiment": sentiment,
+            "score": 0.0,
+            "timestamp": datetime.now(timezone.utc)
+        })
     
-    table_ref = f"{PROJECT_ID}.{DATASET_ID}.{TABLE_ID}"
-
-    job_config = bigquery.LoadJobConfig(
-        write_disposition="WRITE_APPEND",
-    )
-
+    success = db.save_data(results_to_save)
     print("Appending data to BigQuery...")
-    try:
-        job = client.load_table_from_dataframe(df, table_ref, job_config=job_config)
-        job.result()
-        print(f"Success! Data in table {TABLE_ID}.")
-    except Exception as e:
-        print(f"Error: {e}")
+
+    if success:
+        return jsonify({
+            "status": "success",
+            "processed": len(results_to_save),
+            "data": results_to_save
+        }), 200
+    else:
+        return jsonify({
+            "status": "error", 
+            "message": "BigQuery insert failed"
+        }), 500
 
 if __name__ == "__main__":
-    main()
+    app.run(host = FLASK_HOST, port = FLASK_PORT, debug = FLASK_DEBUG)
