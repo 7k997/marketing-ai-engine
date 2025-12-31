@@ -1,0 +1,8 @@
+gcp-key.json
+
+venv/
+*.pyc
+__pycache__/
+
+.DS_Store
+.env
