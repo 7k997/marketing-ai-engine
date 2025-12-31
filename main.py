@@ -48,6 +48,7 @@ def analyze_endpoint():
 
         results_to_save.append({
             "campaign_name": item.get('campaign_name', 'Unnamed'),
+            "feedback": text_to_analyze,
             "spend": spend,
             "clicks": clicks,
             "sentiment": sentiment,
@@ -69,6 +70,17 @@ def analyze_endpoint():
             "status": "error", 
             "message": "BigQuery insert failed"
         }), 500
+
+@app.route('/advice', methods=['GET'])
+def advice_enpoint():
+    top_performers = db.get_top_performers(limit=3)
+
+    if not top_performers:
+        return jsonify({"suggestions": []}), 200
+    
+    advices = ai.generate_creative_brief(top_performers)
+
+    return advices, 200, {'Content-Type': 'application/json'}
 
 if __name__ == "__main__":
     app.run(host = FLASK_HOST, port = FLASK_PORT, debug = FLASK_DEBUG)
