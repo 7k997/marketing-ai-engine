@@ -1,3 +1,6 @@
+import warnings
+warnings.filterwarnings("ignore", category = UserWarning, module = "redislite")
+
 import os
 from flask import Flask, request, jsonify
 from flask_limiter import Limiter
