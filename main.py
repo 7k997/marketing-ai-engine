@@ -1,5 +1,8 @@
 import os
 from flask import Flask, request, jsonify
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from redislite import Redis
 from datetime import datetime, timezone
 
 from ai_engine import AIEngine
@@ -7,6 +10,17 @@ from db_handler import DBHandler
 from analytics import calculate_campaign_score
 
 app = Flask(__name__)
+
+redis_db_path = os.path.join(os.getcwd(), "redis_storage.db")
+redis_instance = Redis(redis_db_path)
+
+limiter = Limiter(
+    get_remote_address,
+    app = app,
+    default_limits = ["100 per day", "30 per hour"],
+    storage_uri = "redis://",
+    storage_options = {"connection_pool": redis_instance.connection_pool}
+)
 
 os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = "gcp-key.json"
 
@@ -23,7 +37,9 @@ FLASK_DEBUG = True
 ai = AIEngine(PROJECT_ID, LOCATION, MODEL_NAME)
 db = DBHandler(PROJECT_ID, DATASET_ID, TABLE_ID)
 
+
 @app.route('/analyze', methods=['POST'])
+@limiter.limit("5 per minute")
 def analyze_endpoint():
     data = request.json
     if not data:
@@ -72,6 +88,7 @@ def analyze_endpoint():
         }), 500
 
 @app.route('/advice', methods=['GET'])
+@limiter.limit("5 per minute")
 def advice_enpoint():
     top_performers = db.get_top_performers(limit=3)
 

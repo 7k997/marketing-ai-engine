@@ -1,4 +1,6 @@
 gcp-key.json
+redis_storage.db
+redis_storage.db.settings
 
 venv/
 *.pyc
